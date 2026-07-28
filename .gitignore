@@ -1,0 +1,9 @@
+# capture output from determinism.sh / diff-frames.py
+scripts/frames/
+scripts/*.png
+dl/
+
+# local preview build of the article
+article/preview.html
+
+.DS_Store

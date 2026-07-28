@@ -1,0 +1,1365 @@
+<title>Automating a canvas that has no DOM</title>
+
+<style>
+  :root {
+    --paper:      #F4F7F7;
+    --paper-2:    #EAEFEF;
+    --ink:        #16242A;
+    --ink-soft:   #4A6068;
+    --ink-faint:  #7F969D;
+    --rule:       #CFDBDC;
+    --axis:       #1F7A85;
+    --signal:     #C25C06;
+    --signal-dim: #EFDFCE;
+    --verified:   #2E7D52;
+    --defect:     #B33528;
+    --code-bg:    #EDF2F2;
+    --grid:       rgba(31,122,133,.10);
+
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+    --serif: "Iowan Old Style", Charter, "Bitstream Charter", "Palatino Linotype", Georgia, serif;
+
+    --measure: 66ch;
+    --gutter: 4.5rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:      #0D1418;
+      --paper-2:    #121C21;
+      --ink:        #DCE7E9;
+      --ink-soft:   #9FB4B9;
+      --ink-faint:  #6B848B;
+      --rule:       #24343A;
+      --axis:       #58BECC;
+      --signal:     #F0913F;
+      --signal-dim: #33241A;
+      --verified:   #4FBE84;
+      --defect:     #E8705F;
+      --code-bg:    #111A1F;
+      --grid:       rgba(88,190,204,.10);
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper:      #0D1418;
+    --paper-2:    #121C21;
+    --ink:        #DCE7E9;
+    --ink-soft:   #9FB4B9;
+    --ink-faint:  #6B848B;
+    --rule:       #24343A;
+    --axis:       #58BECC;
+    --signal:     #F0913F;
+    --signal-dim: #33241A;
+    --verified:   #4FBE84;
+    --defect:     #E8705F;
+    --code-bg:    #111A1F;
+    --grid:       rgba(88,190,204,.10);
+  }
+  :root[data-theme="light"] {
+    --paper:      #F4F7F7;
+    --paper-2:    #EAEFEF;
+    --ink:        #16242A;
+    --ink-soft:   #4A6068;
+    --ink-faint:  #7F969D;
+    --rule:       #CFDBDC;
+    --axis:       #1F7A85;
+    --signal:     #C25C06;
+    --signal-dim: #EFDFCE;
+    --verified:   #2E7D52;
+    --defect:     #B33528;
+    --code-bg:    #EDF2F2;
+    --grid:       rgba(31,122,133,.10);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 0 1.5rem 6rem;
+  }
+
+  /* ── hero ───────────────────────────────────────────── */
+  .hero {
+    position: relative;
+    padding: 4.5rem 0 3rem;
+    border-bottom: 1px solid var(--rule);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 50px 50px;
+    background-position: -1px -1px;
+  }
+  .hero > * { position: relative; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: .7rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--axis);
+    margin: 0 0 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+  }
+  .eyebrow::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--rule);
+    max-width: 12rem;
+  }
+
+  h1 {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: clamp(2rem, 5.5vw, 3.1rem);
+    line-height: 1.08;
+    letter-spacing: -.035em;
+    text-wrap: balance;
+    margin: 0 0 1.25rem;
+    max-width: 20ch;
+  }
+  h1 em {
+    font-style: normal;
+    color: var(--signal);
+  }
+
+  .deck {
+    max-width: var(--measure);
+    font-size: 1.14rem;
+    color: var(--ink-soft);
+    margin: 0 0 2.5rem;
+  }
+
+  /* ── live demo ───────────────────────────────────────── */
+  .demo {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 1.75rem;
+    align-items: start;
+    background: var(--paper-2);
+    border: 1px solid var(--rule);
+    padding: 1.5rem;
+  }
+  .demo-stage { display: grid; gap: .6rem; }
+
+  /* mirrors the AUT exactly: border-box, 1px border, backing store == content box */
+  #stage {
+    width: 322px;
+    height: 202px;
+    box-sizing: border-box;
+    border: 1px solid var(--axis);
+    display: block;
+    cursor: crosshair;
+    touch-action: none;
+    max-width: 100%;
+  }
+  #zoom {
+    width: 132px;
+    height: 132px;
+    border: 1px solid var(--rule);
+    display: block;
+    image-rendering: pixelated;
+  }
+
+  .mag {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .9rem;
+    align-items: start;
+  }
+  .legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: .45rem;
+    align-content: start;
+    font-family: var(--mono);
+    font-size: .68rem;
+    color: var(--ink-soft);
+    line-height: 1.4;
+  }
+  .legend li {
+    display: grid;
+    grid-template-columns: .9rem 1fr;
+    gap: .5rem;
+    align-items: center;
+  }
+  .legend .sw {
+    width: .8rem;
+    height: .8rem;
+    border: 2px solid var(--axis);
+  }
+  .legend .sw.naive { border-style: dashed; border-color: var(--signal); }
+  .legend .note {
+    grid-template-columns: 1fr;
+    color: var(--ink-faint);
+    margin-top: .2rem;
+  }
+
+  .readout {
+    font-family: var(--mono);
+    font-size: .82rem;
+    display: grid;
+    gap: .55rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .readout h2 {
+    font-size: .68rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--axis);
+    margin: 0 0 .25rem;
+    font-weight: 600;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 1rem;
+    align-items: baseline;
+    padding-bottom: .5rem;
+    border-bottom: 1px dotted var(--rule);
+  }
+  .row .k { color: var(--ink-soft); font-size: .74rem; }
+  .row .v { font-weight: 600; }
+  .row.naive .v { color: var(--signal); }
+  .row.truth .v { color: var(--axis); }
+  .row.delta { border-bottom: none; }
+  .row.delta .v { color: var(--defect); }
+  .row.delta.zero .v { color: var(--verified); }
+  .readout p {
+    font-family: var(--serif);
+    font-size: .92rem;
+    color: var(--ink-soft);
+    margin: .25rem 0 0;
+    max-width: 40ch;
+  }
+
+  @media (max-width: 720px) {
+    .demo { grid-template-columns: 1fr; }
+  }
+
+  /* ── sections ────────────────────────────────────────── */
+  section { padding-top: 3.5rem; }
+
+  .lede {
+    max-width: var(--measure);
+    font-size: 1.05rem;
+  }
+  .lede p { margin: 0 0 1.1rem; }
+
+  h2.sec {
+    font-family: var(--mono);
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    margin: 0 0 1.5rem;
+    padding-bottom: .6rem;
+    border-bottom: 2px solid var(--ink);
+    max-width: var(--measure);
+  }
+
+  /* ── the ordered method ──────────────────────────────── */
+  .step {
+    display: grid;
+    grid-template-columns: var(--gutter) minmax(0, 1fr);
+    gap: 0 1.75rem;
+    padding-top: 2.75rem;
+  }
+  .step-axis {
+    font-family: var(--mono);
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--axis);
+    text-align: right;
+    position: relative;
+    padding-top: .35rem;
+  }
+  .step-axis::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: 2.4rem;
+    bottom: -2.75rem;
+    width: 1px;
+    background: var(--rule);
+  }
+  .step:last-of-type .step-axis::after { display: none; }
+
+  .step h3 {
+    font-family: var(--mono);
+    font-size: 1.22rem;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    line-height: 1.28;
+    margin: 0 0 .85rem;
+    text-wrap: balance;
+    max-width: 34ch;
+  }
+  .step-body { min-width: 0; }
+  .step-body > p {
+    max-width: var(--measure);
+    margin: 0 0 1.1rem;
+  }
+
+  @media (max-width: 720px) {
+    :root { --gutter: 2.4rem; }
+    .step { gap: 0 1rem; }
+  }
+
+  /* ── code ────────────────────────────────────────────── */
+  pre {
+    font-family: var(--mono);
+    font-size: .795rem;
+    line-height: 1.65;
+    background: var(--code-bg);
+    border: 1px solid var(--rule);
+    border-left: 2px solid var(--axis);
+    padding: 1rem 1.15rem;
+    margin: 0 0 1.25rem;
+    overflow-x: auto;
+    tab-size: 2;
+  }
+  pre code { font: inherit; color: inherit; }
+  .c  { color: var(--ink-faint); font-style: italic; }
+  .s  { color: var(--verified); }
+  .kw { color: var(--signal); }
+
+  code.inl {
+    font-family: var(--mono);
+    font-size: .86em;
+    background: var(--code-bg);
+    border: 1px solid var(--rule);
+    padding: .08em .34em;
+    white-space: nowrap;
+  }
+
+  /* ── measured-result callout ─────────────────────────── */
+  .found {
+    border-left: 2px solid var(--signal);
+    background: var(--signal-dim);
+    padding: .9rem 1.15rem;
+    margin: 0 0 1.25rem;
+    max-width: var(--measure);
+  }
+  .found .tag {
+    font-family: var(--mono);
+    font-size: .64rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--signal);
+    display: block;
+    margin-bottom: .35rem;
+    font-weight: 600;
+  }
+  .found p { margin: 0; font-size: .96rem; }
+
+  /* ── ascii pixel map ─────────────────────────────────── */
+  .pixmap {
+    font-family: var(--mono);
+    font-size: .74rem;
+    line-height: 1.3;
+    letter-spacing: .18em;
+    background: var(--code-bg);
+    border: 1px solid var(--rule);
+    padding: 1rem 1.15rem;
+    margin: 0 0 1.25rem;
+    overflow-x: auto;
+    color: var(--ink-faint);
+  }
+  .pixmap b { color: var(--defect); font-weight: 400; }
+  .pixmap .cap {
+    display: block;
+    margin-top: .75rem;
+    letter-spacing: 0;
+    color: var(--ink-soft);
+    font-size: .72rem;
+  }
+
+  /* ── tables ──────────────────────────────────────────── */
+  .scroller { overflow-x: auto; margin: 0 0 1.25rem; }
+  table {
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: .78rem;
+    width: 100%;
+    min-width: 30rem;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    text-align: left;
+    padding: .5rem .85rem .5rem 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  th {
+    font-size: .64rem;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    font-weight: 600;
+    border-bottom: 1px solid var(--ink-soft);
+  }
+  td.id { color: var(--axis); font-weight: 600; white-space: nowrap; }
+  td.num { text-align: right; }
+
+  .sev {
+    display: inline-block;
+    font-size: .62rem;
+    letter-spacing: .1em;
+    padding: .1em .5em;
+    border: 1px solid currentColor;
+    font-weight: 600;
+  }
+  .sev.p1 { color: var(--defect); }
+  .sev.p2 { color: var(--signal); }
+  .sev.p3, .sev.p4 { color: var(--ink-faint); }
+
+  /* ── gotchas ─────────────────────────────────────────── */
+  .gotchas {
+    max-width: var(--measure);
+    display: grid;
+    gap: 1.1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .gotchas li {
+    display: grid;
+    grid-template-columns: 1.1rem 1fr;
+    gap: .85rem;
+    font-size: .98rem;
+  }
+  .gotchas li::before {
+    content: "×";
+    font-family: var(--mono);
+    color: var(--defect);
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+
+  .qs {
+    list-style: none;
+    margin: 1.75rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 1.9rem;
+  }
+  .qs > li {
+    display: grid;
+    grid-template-columns: 1.9rem minmax(0, 1fr);
+    gap: 0 1.1rem;
+  }
+  .qs-n {
+    font-family: var(--mono);
+    font-size: .78rem;
+    font-weight: 600;
+    color: var(--paper);
+    background: var(--axis);
+    width: 1.6rem;
+    height: 1.6rem;
+    display: grid;
+    place-items: center;
+  }
+  .qs-body { min-width: 0; }
+  .qs-body > p {
+    margin: 0 0 .85rem;
+    max-width: var(--measure);
+    font-size: 1rem;
+  }
+  .qs-body > p:last-child { margin-bottom: 0; }
+  .qs-body pre:last-child { margin-bottom: 0; }
+  .qs-body .found { margin-bottom: 0; }
+
+  .refs {
+    list-style: none;
+    margin: 1.75rem 0 0;
+    padding: 0;
+    max-width: var(--measure);
+    display: grid;
+    gap: .7rem;
+    font-family: var(--mono);
+    font-size: .72rem;
+    line-height: 1.6;
+    color: var(--ink-soft);
+  }
+  .refs li {
+    display: grid;
+    grid-template-columns: 1.4rem 1fr;
+    gap: .6rem;
+  }
+  .ref-n {
+    color: var(--axis);
+    font-weight: 600;
+  }
+  .refs em { font-style: italic; color: var(--ink); }
+
+  footer {
+    margin-top: 5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: .72rem;
+    color: var(--ink-faint);
+    letter-spacing: .04em;
+    max-width: var(--measure);
+    line-height: 1.8;
+  }
+
+  a { color: var(--signal); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, #stage:focus-visible {
+    outline: 2px solid var(--axis);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="hero">
+    <p class="eyebrow">Field notes · canvas automation</p>
+    <h1>Automating a canvas that has <em>no DOM</em></h1>
+    <p class="deck">
+      A <code class="inl">&lt;canvas&gt;</code> is one element with no children. Every selector-based
+      tool returns nothing useful, so the first job is not writing assertions — it is manufacturing
+      the observability the DOM would normally hand you. Here is the method, and the thirteen
+      defects it found in one afternoon.
+    </p>
+
+    <div class="demo">
+      <div class="demo-stage">
+        <canvas id="stage" width="320" height="200" tabindex="0"
+                aria-label="Interactive demonstration: move the pointer to compare the naive and true canvas coordinates."></canvas>
+        <div class="mag">
+          <canvas id="zoom" width="132" height="132" aria-hidden="true"></canvas>
+          <ul class="legend">
+            <li><span class="sw truth"></span>the pixel you are on</li>
+            <li><span class="sw naive"></span>where the marker lands</li>
+            <li class="note">Move over the grid, then click to drop a marker.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="readout">
+        <h2>Coordinate readout</h2>
+        <div class="row naive">
+          <span class="k">clientX &minus; rect.left<br>the border box</span>
+          <span class="v" id="r-naive">—</span>
+        </div>
+        <div class="row truth">
+          <span class="k">&hellip; &minus; borderLeft &minus; paddingLeft<br>the content box</span>
+          <span class="v" id="r-true">—</span>
+        </div>
+        <div class="row delta">
+          <span class="k">error</span>
+          <span class="v" id="r-delta">—</span>
+        </div>
+        <p>
+          This canvas has a 1px border, exactly like the one under test. Amber squares land where the
+          naive handler puts them; the teal crosshair is where you actually clicked. The magnifier
+          shows the gap.
+        </p>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <h2 class="sec">Why the usual tools go quiet</h2>
+    <div class="lede">
+      <p>
+        Point any browser-automation tool at a canvas app and the discovery commands come back empty.
+        There is one node, it has no children, and the accessibility tree has nothing to describe.
+        <code class="inl">map</code>, <code class="inl">find</code> and <code class="inl">get_text</code>
+        are all dead ends. Whatever the application draws — markers, routes, network links — exists
+        only as pixels in a backing store and as values in JavaScript closures you cannot reach.
+      </p>
+      <p>
+        So you build the instruments. Three of them cover almost everything: a coordinate mapping that
+        survives the box model, a pixel scanner that turns colour into countable facts, and a pair of
+        click primitives that can tell a broken handler apart from a click that never arrived. The
+        seven techniques below are in the order worth running them, because each one depends on the
+        measurement before it.
+      </p>
+      <p>
+        Everything here runs against the vibium CLI. The target is a vehicle-deployment and
+        terrain-mapping demo — a canvas you click to place markers, mark hazards, and plot routes.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">See it for yourself, in five commands</h2>
+    <div class="lede">
+      <p>
+        Everything below runs against a public target, so you can reproduce the coordinate defect
+        before reading another word about it. The only dependency is the vibium CLI.
+      </p>
+    </div>
+
+    <ol class="qs">
+      <li>
+        <div class="qs-n">1</div>
+        <div class="qs-body">
+          <p>Install, and open the target.</p>
+<pre><code>npm install -g vibium
+vibium go https://testtrack.org/canvas-demo
+vibium scroll into-view "<span class="s">#terrain-map-canvas</span>"</code></pre>
+        </div>
+      </li>
+      <li>
+        <div class="qs-n">2</div>
+        <div class="qs-body">
+          <p>Confirm the problem. Ask the browser what it can see:</p>
+<pre><code>vibium map</code></pre>
+          <p>
+            Eleven buttons come back, and not one pixel of the terrain map. Every marker, hazard zone
+            and route on that canvas is invisible to selector-based tooling. That is the whole
+            difficulty in one command.
+          </p>
+        </div>
+      </li>
+      <li>
+        <div class="qs-n">3</div>
+        <div class="qs-body">
+          <p>
+            Paste in the geometry helper. It subtracts border and padding, which is the part
+            applications get wrong — see technique 01 for why:
+          </p>
+<pre><code>CANVAS='<span class="s">#terrain-map-canvas</span>'
+
+geom() {
+  vibium eval --stdin &lt;&lt;JS
+(() =&gt; {
+  <span class="kw">const</span> c = document.querySelector('$CANVAS');
+  <span class="kw">const</span> r = c.getBoundingClientRect(), s = getComputedStyle(c);
+  <span class="kw">const</span> n = v =&gt; parseFloat(v) || 0;
+  <span class="kw">const</span> bl = n(s.borderLeftWidth) + n(s.paddingLeft);
+  <span class="kw">const</span> bt = n(s.borderTopWidth)  + n(s.paddingTop);
+  <span class="kw">const</span> cw = r.width  - bl - n(s.borderRightWidth)  - n(s.paddingRight);
+  <span class="kw">const</span> ch = r.height - bt - n(s.borderBottomWidth) - n(s.paddingBottom);
+  <span class="kw">return</span> [r.left + bl, r.top + bt, c.width / cw, c.height / ch].join(' ');
+})()
+JS
+}</code></pre>
+        </div>
+      </li>
+      <li>
+        <div class="qs-n">4</div>
+        <div class="qs-body">
+          <p>Convert canvas pixel <code class="inl">(100, 100)</code> into a viewport coordinate, and click it.</p>
+<pre><code>read -r ox oy sx sy &lt;&lt;&lt;"$(geom)"
+read -r VX VY &lt;&lt;&lt;"$(python3 -c "print(round($ox + 100/$sx), round($oy + 100/$sy))")"
+
+vibium mouse click "$VX" "$VY"</code></pre>
+        </div>
+      </li>
+      <li>
+        <div class="qs-n">5</div>
+        <div class="qs-body">
+          <p>Ask the application where it thinks you clicked.</p>
+<pre><code>vibium eval "(() =&gt; document.body.innerText.match(/Grid Position:\s*\(([^)]*)\)/)[1])()"</code></pre>
+          <div class="found">
+            <span class="tag">Your output</span>
+            <p>
+              <code class="inl">101, 101</code> — for a click placed on canvas pixel
+              <code class="inl">(100, 100)</code>. The marker is drawn a pixel off too. You have
+              reproduced C8 in about thirty seconds, and you now have the one helper the rest of the
+              method is built on.
+            </p>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2 class="sec">The method</h2>
+
+    <!-- 1 -->
+    <article class="step">
+      <div class="step-axis">01</div>
+      <div class="step-body">
+        <h3>Establish the coordinate mapping first</h3>
+        <p>
+          This is where canvas bugs concentrate, because three frames of reference are in play and
+          applications routinely conflate them: viewport pixels (what you click), CSS pixels (the
+          rendered content box), and backing-store pixels (what <code class="inl">getImageData</code>
+          indexes).
+        </p>
+        <p>
+          <code class="inl">getBoundingClientRect()</code> returns the <em>border</em> box. The backing
+          store maps to the <em>content</em> box. Any border or padding offsets every single click, and
+          almost every app ships the naive version:
+        </p>
+<pre><code><span class="c">// wrong the moment the canvas has a border or padding</span>
+<span class="kw">const</span> x = e.clientX - rect.left;</code></pre>
+        <p>Correct it once, in a helper, and every later probe inherits it:</p>
+<pre><code><span class="c"># emits: originX originY scaleX scaleY width height</span>
+geom() {
+  js "
+  <span class="kw">const</span> c = document.querySelector('<span class="s">#terrain-map-canvas</span>');
+  <span class="kw">const</span> r = c.getBoundingClientRect(), s = getComputedStyle(c);
+  <span class="kw">const</span> n = v =&gt; parseFloat(v) || 0;
+  <span class="kw">const</span> bl = n(s.borderLeftWidth), pl = n(s.paddingLeft);
+  <span class="kw">const</span> bt = n(s.borderTopWidth),  pt = n(s.paddingTop);
+  <span class="kw">const</span> cw = r.width  - bl - n(s.borderRightWidth)  - pl - n(s.paddingRight);
+  <span class="kw">const</span> ch = r.height - bt - n(s.borderBottomWidth) - pt - n(s.paddingBottom);
+  <span class="kw">return</span> [r.left+bl+pl, r.top+bt+pt, c.width/cw, c.height/ch, c.width, c.height].join(' ');
+  "
+}
+
+<span class="c"># canvas pixel -&gt; viewport coordinates for `vibium mouse click`</span>
+cxy() {
+  read -r ox oy sx sy _ _ &lt;&lt;&lt;"$(geom)"
+  python3 -c "print(round($ox + $1/$sx), round($oy + $2/$sy))"
+}</code></pre>
+        <p>
+          Then probe it: click a known canvas pixel and compare the application's own coordinate
+          readout against the true pixel under the cursor. If there is no readout, locate the drawn
+          marker instead — but prefer the readout. A four-pixel marker's bounding box is dominated by
+          antialiasing and will swallow a one-pixel error whole. That distinction is not academic; it
+          made this exact test pass falsely on the first attempt.
+        </p>
+        <div class="found">
+          <span class="tag">Measured</span>
+          <p>
+            A click at viewport <code class="inl">(544, 778)</code> is canvas pixel
+            <code class="inl">(100, 100)</code>. The app reported <code class="inl">(101, 101)</code>
+            and drew the marker centred at <code class="inl">100.67</code>. Consistent +1,&nbsp;+1 on
+            both the readout and every marker — and it pushes the usable range to 601, so a click on
+            the far edge reports a coordinate outside the canvas and draws off-screen.
+          </p>
+        </div>
+        <p>
+          Two more checks fall out of the same measurement for free. The backing store should be
+          <code class="inl">cssWidth × devicePixelRatio</code>; if it equals the CSS width, the whole
+          map is upscaled and soft on every high-density display. And a fixed-size canvas has no
+          responsive behaviour — compare <code class="inl">scrollWidth</code> to
+          <code class="inl">clientWidth</code> at a phone viewport. Anything above zero means part of
+          the interaction surface is unreachable, which on a canvas is a functional failure, not a
+          cosmetic one.
+        </p>
+      </div>
+    </article>
+
+    <!-- 2 -->
+    <article class="step">
+      <div class="step-axis">02</div>
+      <div class="step-body">
+        <h3>Assert on pixels, not elements</h3>
+        <p>
+          Two primitives cover most needs. The first is <em>ink</em>: a count of non-background
+          pixels, the cheapest possible "did anything change?" probe. The second is a hue histogram —
+          bucket every pixel by colour and assert on the deltas.
+        </p>
+<pre><code>scan() {
+  js "
+  <span class="kw">const</span> c = document.querySelector('<span class="s">#terrain-map-canvas</span>');
+  <span class="kw">const</span> d = c.getContext('<span class="s">2d</span>').getImageData(0,0,c.width,c.height).data;
+  <span class="kw">let</span> green=0, orange=0, linkBlue=0, routeCyan=0, gridCyan=0;
+  <span class="kw">for</span> (<span class="kw">let</span> i=0; i&lt;d.length; i+=4) {
+    <span class="kw">const</span> r=d[i], g=d[i+1], b=d[i+2];
+    <span class="kw">if</span> (r&lt;40 &amp;&amp; g&lt;40 &amp;&amp; b&lt;40) <span class="kw">continue</span>;            <span class="c">// background</span>
+    <span class="kw">if</span>      (g&gt;190 &amp;&amp; b&gt;190 &amp;&amp; r&lt;90)  routeCyan++;   <span class="c">// plotted route</span>
+    <span class="kw">else if</span> (g&gt;150 &amp;&amp; r&lt;120 &amp;&amp; b&lt;120) green++;      <span class="c">// deployed unit</span>
+    <span class="kw">else if</span> (r&gt;150 &amp;&amp; g&gt;90 &amp;&amp; b&lt;90)   orange++;     <span class="c">// hazard zone</span>
+    <span class="kw">else if</span> (b&gt;140 &amp;&amp; g&gt;90 &amp;&amp; r&lt;90)   linkBlue++;   <span class="c">// comm link</span>
+    <span class="kw">else if</span> (b&gt;40 &amp;&amp; g&gt;40 &amp;&amp; r&lt;60)   gridCyan++;    <span class="c">// grid overlay</span>
+  }
+  <span class="kw">return</span> JSON.stringify({green,orange,linkBlue,routeCyan,gridCyan});
+  "
+}</code></pre>
+        <p>
+          Give each visual feature its own bucket and the assertions read like sentences:
+          <code class="inl">linkBlue</code> went from 2,222 to 0, so the network was erased. Bucketing
+          beats image diffing here — it survives antialiasing, it names the feature that changed, and
+          the counts make a failure message that explains itself.
+        </p>
+        <p>
+          For pixel-exact work, skip the screenshot. Screenshots are device-pixel scaled;
+          <code class="inl">toDataURL</code> hands you the backing store at 1:1.
+        </p>
+<pre><code>vibium eval --stdin &lt;&lt;'EOF'
+(() =&gt; document.getElementById('<span class="s">terrain-map-canvas</span>').toDataURL().slice(22))()
+EOF
+<span class="c"># base64 -&gt; decode to a native-resolution PNG</span></code></pre>
+        <p>
+          And for structural artefacts, dump a neighbourhood as text. This defect was invisible in a
+          screenshot and unmistakable the moment it was printed:
+        </p>
+        <div class="pixmap">
+ooooooooo###ooooooooo<br>
+ooooooo##ooo###oooooo<br>
+ooooo#ooooooooo#ooooo<br>
+ooo#ooooooooooooo#ooo<br>
+oooooooo#####ooooo#oo<br>
+oo#ooooo######oooo#oo<br>
+oo#oooo<b>############</b>oo<br>
+oo#oooo#######oooo#oo<br>
+oooooooo#####ooooo#oo<br>
+ooo#ooooooooooooo#ooo<br>
+ooooo#ooooooooo#ooooo<br>
+ooooooo#######ooooooo
+          <span class="cap">
+            An offline unit. The highlighted run is a stray radial spoke: the ring arc was appended to
+            the still-open path from the filled signal circle, so the implicit <code class="inl">lineTo</code>
+            draws centre-to-ring at 0°. One missing <code class="inl">beginPath()</code>, on every
+            offline marker.
+          </span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3 -->
+    <article class="step">
+      <div class="step-axis">03</div>
+      <div class="step-body">
+        <h3>Separate a broken handler from a click that never arrived</h3>
+        <p>
+          Both present identically as <em>nothing happened</em>. Tell them apart by driving the same
+          action two ways: a real trusted click through the browser's hit-testing, and a synthetic
+          <code class="inl">MouseEvent</code> dispatched straight at the canvas, which bypasses
+          overlays entirely.
+        </p>
+<pre><code><span class="c"># real click — fails if anything is on top of the point</span>
+canvas_click() { vibium mouse click $(cxy "$1" "$2"); }
+
+<span class="c"># synthetic — proves whether the handler itself works</span>
+synth_click() {
+  js "
+  <span class="kw">const</span> c = document.querySelector('<span class="s">#terrain-map-canvas</span>'), r = c.getBoundingClientRect();
+  c.dispatchEvent(<span class="kw">new</span> MouseEvent('<span class="s">click</span>', {bubbles:<span class="kw">true</span>, clientX:r.left+$1, clientY:r.top+$2}));
+  "
+}</code></pre>
+        <p>
+          If the synthetic click works and the real one does not, something is covering the canvas.
+          Confirm with <code class="inl">document.elementFromPoint(x, y)</code> and measure how far the
+          offending element's rectangle intersects the drawing surface.
+        </p>
+        <div class="found">
+          <span class="tag">Measured</span>
+          <p>
+            The toast viewport is <code class="inl">position: fixed</code> with
+            <code class="inl">pointer-events: auto</code> and overlaps the canvas by 280&times;23px.
+            Because every canvas click fires a toast, the application's own success feedback covers the
+            region the user is working in and silently eats the next click. First click: units 0&nbsp;→&nbsp;1.
+            Second click, 40px away: units 1. No error, no visual cue.
+          </p>
+        </div>
+        <p>
+          This generalises well beyond one app. Toast and snackbar viewports are routinely fixed and
+          pointer-transparent only on the container, and canvas apps almost always notify on every
+          interaction. Always test <em>two consecutive</em> clicks in the region where notifications
+          appear.
+        </p>
+        <p>
+          There is a corollary for the rest of the suite: use synthetic clicks for setup and reserve
+          real clicks for the tests that are genuinely about hit-testing. Otherwise this one defect
+          quietly contaminates every result that follows it.
+        </p>
+      </div>
+    </article>
+
+    <!-- 4 -->
+    <article class="step">
+      <div class="step-axis">04</div>
+      <div class="step-body">
+        <h3>Test what survives a redraw</h3>
+        <p>
+          The dominant architectural bug in React canvas code, and it is nearly invisible in manual
+          testing:
+        </p>
+<pre><code>useEffect(() =&gt; { redraw() }, [units, hazards]);
+<span class="c">// redraw() clears, then repaints from state — and only from state</span></code></pre>
+        <p>
+          Anything painted imperatively outside that function — an overlay, a measurement, a freehand
+          stroke — is destroyed by the next unrelated state change. It looks perfect in isolation and
+          vanishes the moment the user does anything else.
+        </p>
+        <p>
+          The probe is three steps: perform the drawing action, record the pixel bucket, trigger an
+          <em>unrelated</em> state change, re-record. A drop to zero means the feature lives only in
+          the 2D context.
+        </p>
+        <div class="scroller">
+          <table>
+            <thead>
+              <tr><th>Action</th><th>Bucket</th><th class="num">Before</th><th class="num">After one deploy</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Map comm network</td><td>linkBlue</td><td class="num">2,222</td><td class="num">0</td></tr>
+              <tr><td>Waypoint drag</td><td>routeCyan</td><td class="num">695</td><td class="num">0</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Both features are advertised in the product's own test protocols. Both are destroyed by
+          placing a single marker anywhere on the map.
+        </p>
+      </div>
+    </article>
+
+    <!-- 5 -->
+    <article class="step">
+      <div class="step-axis">05</div>
+      <div class="step-body">
+        <h3>Exercise the drag state machine at its edges</h3>
+        <p>
+          <code class="inl">mousedown</code> / <code class="inl">mousemove</code> /
+          <code class="inl">mouseup</code> bound to the canvas element leaks state, because a
+          <code class="inl">mouseup</code> outside the element never fires. Press inside, drag out,
+          release outside — then move back over the canvas with no button held.
+        </p>
+<pre><code>vibium mouse move $(cxy 100 100)
+vibium mouse down
+vibium mouse move $(cxy 250 150)
+vibium mouse move &lt;coordinates outside the canvas&gt;
+vibium mouse up
+<span class="c"># now hover back across the canvas — nothing should be drawn</span></code></pre>
+        <div class="found">
+          <span class="tag">Measured</span>
+          <p>
+            <code class="inl">isDrawing</code> stayed true. Four plain hover events with no button
+            held took <code class="inl">routeCyan</code> from 311 to 1,628 — the canvas keeps drawing
+            wherever the pointer goes. The fix is a window-level <code class="inl">pointerup</code> or
+            <code class="inl">setPointerCapture</code>.
+          </p>
+        </div>
+        <p>
+          Cheap test, and it fails on most hand-rolled canvas editors.
+        </p>
+      </div>
+    </article>
+
+    <!-- 6 -->
+    <article class="step">
+      <div class="step-axis">06</div>
+      <div class="step-body">
+        <h3>Check how identities are generated</h3>
+        <p>
+          <code class="inl">id: `unit-${Date.now()}`</code> collides for anything created inside the
+          same millisecond, which is trivially reachable from a double-click, a trackpad burst, or any
+          scripted input. Collisions never surface directly — they show up as deduplication logic
+          quietly misbehaving, <code class="inl">a.id !== b.id</code> pair guards rejecting valid
+          pairs, and React keys colliding.
+        </p>
+        <p>
+          Make it an A/B where only the timing differs, and the diagnosis becomes unambiguous:
+        </p>
+<pre><code><span class="c">// same millisecond</span>
+c.dispatchEvent(mk(100,100)); c.dispatchEvent(mk(140,100)); c.dispatchEvent(mk(180,100));
+
+<span class="c">// distinct milliseconds, identical geometry</span>
+<span class="kw">let</span> t = Date.now(); c.dispatchEvent(mk(100,100));
+<span class="kw">while</span> (Date.now() === t) {}
+t = Date.now();      c.dispatchEvent(mk(140,100));
+<span class="kw">while</span> (Date.now() === t) {}
+                     c.dispatchEvent(mk(180,100));</code></pre>
+        <div class="found">
+          <span class="tag">Measured</span>
+          <p>
+            Three units 40px apart, well inside the 80px link threshold. Same millisecond:
+            <strong>0</strong> link pixels. Distinct milliseconds, identical geometry:
+            <strong>82</strong>. The pair guard rejects every combination because all three share one id.
+          </p>
+        </div>
+      </div>
+    </article>
+
+    <!-- 7 -->
+    <article class="step">
+      <div class="step-axis">07</div>
+      <div class="step-body">
+        <h3>Treat accessibility as a hard gate</h3>
+        <p>
+          A bare canvas is invisible to assistive technology and unreachable by keyboard. Check it in
+          one shot — role, label, tabindex, child fallback content, whether
+          <code class="inl">focus()</code> takes, membership in the tab order, and any live region that
+          is not switched off:
+        </p>
+<pre><code>{"role":null, "label":null, "tabindex":null, "fallback":0,
+ "focusable":false, "inTabOrder":false, "live":0}</code></pre>
+        <p>
+          Every value is the failing one. The entire primary interface — deploy, mark hazard, plot
+          waypoint — is mouse-only. That is <strong>WCAG 2.1.1 Keyboard (A)</strong>, and the absence
+          of any text alternative is <strong>1.1.1 Non-text Content (A)</strong>.
+        </p>
+        <p>
+          One subtlety worth carrying to other projects: <code class="inl">role="status"</code> with an
+          explicit <code class="inl">aria-live="off"</code> announces nothing, because the explicit
+          attribute overrides the role's implicit <em>polite</em>. Several toast libraries ship exactly
+          that, so the status counters and every success message went unannounced too.
+        </p>
+      </div>
+    </article>
+  </section>
+
+  <section>
+    <h2 class="sec">Distrust every success message</h2>
+    <div class="lede">
+      <p>
+        Canvas apps report outcomes through toasts, because there is no DOM to inspect. That makes the
+        toast the least trustworthy thing on the page — it is a string, not evidence. Test each one
+        against the pixels or against storage.
+      </p>
+      <p>
+        The critical discipline is to assert on the <em>round trip</em>, never on a proxy. The "save"
+        test here initially passed because it counted <code class="inl">localStorage</code> keys and
+        found one — a stray <code class="inl">theme</code> entry left behind by an earlier test. The
+        honest assertion is to reload the page and check the state comes back.
+      </p>
+    </div>
+    <div class="found">
+      <span class="tag">Measured</span>
+      <p>
+        The toast claims <em>"Mission data archived: 51 units, 1 hazards"</em>. Nothing is written to
+        storage, no request is made, and a reload returns a fresh random board. Elsewhere, "Map comm
+        network" on an empty canvas reports <em>"vehicle-to-vehicle data links established"</em> having
+        drawn zero pixels, and the waypoint tool reports a coordinate it never stores.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">Where this sits</h2>
+    <div class="lede">
+      <p>
+        The DOM-less problem is well studied, and the research converges on the same starting point
+        this walkthrough does: the canvas has no object model, so you have to manufacture one.
+        Macklon et al. built a <em>canvas objects representation</em> — instrument the application to
+        expose what it drew, render each object in isolation, and compare it against an oracle sprite.
+        Their headline number is worth internalising: <strong>100% accuracy against 44.6% for
+        conventional snapshot testing</strong> on the same bugs.
+      </p>
+      <p>
+        That 44.6% is the argument against whole-image diffing on a canvas, and it reproduces on this
+        target. <code class="inl">Deploy Vehicle Fleet</code> generates fifty units at random
+        positions with random signal radii, so the canvas is non-deterministic by construction.
+        Capturing it five times and diffing every pair — once under vibium, once under Playwright —
+        gives the run-to-run noise floor. Put that next to the size of an actual defect:
+      </p>
+    </div>
+
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr><th>Measurement</th><th class="num">Share of canvas</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Run-to-run noise, vibium (mean of 10 pairs)</td><td class="num">1.64%</td></tr>
+          <tr><td>Run-to-run noise, Playwright (mean of 10 pairs)</td><td class="num">1.67%</td></tr>
+          <tr><td>All fifty unit markers, together</td><td class="num">0.438%</td></tr>
+          <tr><td>One missing marker — the defect you want to catch</td><td class="num">0.0088%</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="lede">
+      <p>
+        The noise is roughly <strong>190&times; the signal</strong>. A tolerance loose enough to
+        survive the randomness would swallow about two hundred missing markers; a tolerance tight
+        enough to catch one fires on every run. No threshold exists, which is why the scanner in step
+        02 buckets by feature instead of diffing frames.
+      </p>
+      <p>
+        Bucketing survives it because the assertions are differences, not values. Across five runs of
+        the comm-network probe the baseline ranged from 1,438 to 3,976 link pixels — a 2.8&times;
+        spread, useless as a golden number. The claim actually being made, <em>the network goes to
+        zero</em>, held 10 out of 10 times across both tools.
+      </p>
+      <p>
+        The follow-on work turns vision-language models loose on the same problem and reports up to
+        100% per-application accuracy across four bug categories — layout, rendering, appearance and
+        state. A related tool reaches 79% on cross-browser inconsistency with a fine-tuned model.
+        These are strong results, and they are the right tool for what they target.
+      </p>
+      <p>
+        Two distinctions decide which method you reach for.
+      </p>
+      <p>
+        <strong>Visual bugs versus behavioural ones.</strong> Every approach above defines a bug as a
+        mismatch between expected and actual <em>rendered output</em>. Of the thirteen defects here,
+        two fit that definition — the stray spoke and the unscaled backing store. The other eleven are
+        behavioural: a click silently discarded by an overlay, a coordinate offset by the box model, a
+        success message for work never done, an id collision dropping links, a keyboard path that does
+        not exist. The canvas looks entirely correct in all of them. Looking harder at the pixels
+        cannot help, because the pixels are not what is wrong.
+      </p>
+      <p>
+        <strong>Whether you have an oracle.</strong> Both the sprite-comparison and the VLM approaches
+        need a reference — asset files, or a known-good screenshot, or a written description of the
+        bug classes to look for. That is exactly right for regression testing a build you have seen
+        before. It is unavailable the first time you open an application you did not write. Every
+        probe in this walkthrough derives its expectation from somewhere other than a golden image:
+        the box model says where the click landed, a reload says whether "save" saved, an A/B on
+        timing says whether the ids collide. No reference required, which is what makes them
+        exploratory instruments.
+      </p>
+      <p>
+        So the two families are complements, not competitors, and each is blind where the other sees.
+        The scanner in step 02 has hand-tuned thresholds for one palette; it would sail straight past
+        a font fallback or a subtle gradient shift that a VLM would flag immediately. And no amount of
+        visual comparison surfaces a toast that eats every second click.
+      </p>
+      <p>
+        <strong>One place the tooling is genuinely ahead.</strong> That 190&times; noise floor is not
+        inherent — it is <code class="inl">Math.random()</code>, and it can be removed. Stub the
+        generator before any page script runs and the same five captures become byte-identical:
+        <strong>0.00% across all ten pairs</strong>. Playwright does this cleanly with
+        <code class="inl">context.addInitScript()</code>, which is guaranteed to execute ahead of
+        application code. vibium has no pre-load hook at all — <code class="inl">content</code>
+        replaces HTML after load, and there is no inject or preload command — so the only injection
+        point is an <code class="inl">eval</code> after the page is already running.
+      </p>
+      <p>
+        On this target that happened to be enough, and only by accident: post-load seeding works
+        because <code class="inl">Deploy Vehicle Fleet</code> replaces the unit array outright,
+        discarding the already-randomised mount-time fleet. That is defect C5 doing the work. On a
+        canvas that randomises once at mount, or accumulates instead of replacing, seeding after load
+        arrives too late and the technique has no equivalent. If you are choosing a tool for a
+        canvas whose determinism you do not control, a guaranteed pre-load injection point is the
+        capability to check for first.
+      </p>
+    </div>
+    <ul class="refs">
+      <li><span class="ref-n">1</span><span>Macklon, Viggiato, Romansky, Wang, Adams, Bezemer. <em>Automatically Detecting Visual Bugs in HTML5 &lt;canvas&gt; Games.</em> ASE 2022. <a href="https://arxiv.org/abs/2208.02335">arXiv:2208.02335</a></span></li>
+      <li><span class="ref-n">2</span><span>Macklon et&nbsp;al. <em>Exploring the Capabilities of Vision-Language Models to Detect Visual Bugs in HTML5 &lt;canvas&gt; Applications.</em> Empirical Software Engineering. <a href="https://arxiv.org/abs/2501.09236">arXiv:2501.09236</a></span></li>
+      <li><span class="ref-n">3</span><span><em>XBIDetective: Leveraging Vision Language Models for Identifying Cross-Browser Visual Inconsistencies.</em> <a href="https://arxiv.org/abs/2512.15804">arXiv:2512.15804</a></span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="sec">What the method found</h2>
+    <div class="lede">
+      <p>
+        Thirteen defects, all reproducible from a clean board, encoded as a suite that fails while each
+        one is present. Severity is by user impact: a silently discarded click outranks a blurry
+        marker.
+      </p>
+    </div>
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Defect</th><th>Sev</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="id">C1</td><td>Toast overlay swallows canvas clicks in the bottom-right</td><td><span class="sev p1">P1</span></td></tr>
+          <tr><td class="id">C2</td><td>Waypoint tool is a no-op that reports success</td><td><span class="sev p1">P1</span></td></tr>
+          <tr><td class="id">C3</td><td>Comm network and route lines erased by the next state change</td><td><span class="sev p2">P2</span></td></tr>
+          <tr><td class="id">C4</td><td>Drawing state sticks when the mouse is released off-canvas</td><td><span class="sev p2">P2</span></td></tr>
+          <tr><td class="id">C5</td><td>Fleet deploy silently destroys manually placed units</td><td><span class="sev p2">P2</span></td></tr>
+          <tr><td class="id">C6</td><td>Save persists nothing</td><td><span class="sev p2">P2</span></td></tr>
+          <tr><td class="id">C7</td><td>Canvas unreachable by keyboard and assistive tech</td><td><span class="sev p2">P2</span></td></tr>
+          <tr><td class="id">C8</td><td>Every click recorded 1px off — border box vs content box</td><td><span class="sev p3">P3</span></td></tr>
+          <tr><td class="id">C9</td><td><code>Date.now()</code> ids collide, silently dropping links</td><td><span class="sev p3">P3</span></td></tr>
+          <tr><td class="id">C10</td><td>Fixed 600&times;400 canvas, 313px overflow at 390&times;844</td><td><span class="sev p3">P3</span></td></tr>
+          <tr><td class="id">C11</td><td>Offline markers drawn without <code>beginPath()</code></td><td><span class="sev p3">P3</span></td></tr>
+          <tr><td class="id">C12</td><td>Backing store not scaled to <code>devicePixelRatio</code></td><td><span class="sev p4">P4</span></td></tr>
+          <tr><td class="id">C13</td><td>Success toasts fired with nothing to report</td><td><span class="sev p4">P4</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="sec">Things that will cost you an hour</h2>
+    <ul class="gotchas">
+      <li><span><code class="inl">vibium eval</code> shares one persistent global scope across invocations, so top-level <code class="inl">const</code> and <code class="inl">let</code> survive between calls and the <em>second</em> run of any script that declares a name dies on redeclaration. The CLI prints <code class="inl">script exception:</code> with the detail stripped, so you never see why. Wrap every payload in an IIFE — that scopes the declarations and makes each call repeatable. (<code class="inl">var</code> is unaffected, which is a good way to confirm the diagnosis.)</span></li>
+      <li><span><code class="inl">vibium screenshot -o</code> keeps only the basename. Relative, <code class="inl">./</code>, <code class="inl">~/</code> and absolute paths all land in <code class="inl">~/Pictures/Vibium/</code> regardless, so budget a <code class="inl">cp</code> after every capture.</span></li>
+      <li><span>Wait out the toast before any click in the lower half of the canvas. Roughly eight seconds on this app — otherwise defect C1 contaminates unrelated tests and you will chase phantom failures.</span></li>
+      <li><span>Prefer <code class="inl">toDataURL</code> over screenshots for pixel assertions. Screenshots are device-pixel scaled, so on a retina display every coordinate you compute is doubled.</span></li>
+      <li><span>Antialiasing will hide a one-pixel error inside a four-pixel marker's bounding box. Assert against the application's coordinate readout when it has one.</span></li>
+      <li><span>In bash, <code class="inl">"$var→"</code> swallows the arrow into the identifier name and dies under <code class="inl">set -u</code>. Brace it: <code class="inl">"${var}→"</code>.</span></li>
+    </ul>
+  </section>
+
+  <footer>
+    Measured against testtrack.org/canvas-demo · vibium CLI v26.5.31 · Chrome at 1200&times;1182, dpr 2<br>
+    Suite baseline: 0 pass · 13 fail — every defect present at time of writing<br>
+    Determinism figures from 5 captures per configuration, all 10 pairs diffed, run under both
+    vibium v26.5.31 and Playwright 1.62 on Chrome for Testing 1228
+  </footer>
+</div>
+
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const zoom  = document.getElementById('zoom');
+  const sx = stage.getContext('2d');
+  const zx = zoom.getContext('2d');
+  const outNaive = document.getElementById('r-naive');
+  const outTrue  = document.getElementById('r-true');
+  const outDelta = document.getElementById('r-delta');
+  const deltaRow = outDelta.closest('.row');
+
+  const W = stage.width, H = stage.height;
+  const markers = [];          // stored at the NAIVE coordinate, as the buggy app would
+  let cursor = null;           // {nx, ny, tx, ty}
+
+  const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  function palette() {
+    return {
+      bg:     tok('--code-bg'),
+      grid:   tok('--rule'),
+      signal: tok('--signal'),
+      axis:   tok('--axis'),
+    };
+  }
+
+  // the scene without any cursor decoration, so the magnifier shows pixels the
+  // application actually drew rather than a magnified crosshair
+  const scene = document.createElement('canvas');
+  scene.width = W; scene.height = H;
+  const cx2 = scene.getContext('2d');
+
+  function paintScene() {
+    const p = palette();
+    cx2.fillStyle = p.bg;
+    cx2.fillRect(0, 0, W, H);
+
+    cx2.strokeStyle = p.grid;
+    cx2.lineWidth = 1;
+    for (let x = 0.5; x < W; x += 40) {
+      cx2.beginPath(); cx2.moveTo(x, 0); cx2.lineTo(x, H); cx2.stroke();
+    }
+    for (let y = 0.5; y < H; y += 40) {
+      cx2.beginPath(); cx2.moveTo(0, y); cx2.lineTo(W, y); cx2.stroke();
+    }
+
+    cx2.fillStyle = p.signal;
+    for (const m of markers) cx2.fillRect(m.x - 2, m.y - 2, 4, 4);
+  }
+
+  function paintStage() {
+    const p = palette();
+    sx.clearRect(0, 0, W, H);
+    sx.drawImage(scene, 0, 0);
+    if (!cursor) return;
+    sx.strokeStyle = p.axis;
+    sx.lineWidth = 1;
+    sx.beginPath();
+    sx.moveTo(cursor.tx - 5, cursor.ty + 0.5); sx.lineTo(cursor.tx + 5, cursor.ty + 0.5);
+    sx.moveTo(cursor.tx + 0.5, cursor.ty - 5); sx.lineTo(cursor.tx + 0.5, cursor.ty + 5);
+    sx.stroke();
+  }
+
+  // magnify a 11x11 neighbourhood, then outline the two competing pixels: the
+  // one under the pointer, and the one the naive handler would write to
+  function paintZoom() {
+    const p = palette();
+    zx.imageSmoothingEnabled = false;
+    zx.fillStyle = p.bg;
+    zx.fillRect(0, 0, zoom.width, zoom.height);
+
+    if (!cursor) {
+      zx.fillStyle = tok('--ink-faint');
+      zx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+      zx.fillText('11 px × 12', 10, 20);
+      return;
+    }
+
+    const SPAN = 9, SCALE = zoom.width / SPAN, HALF = (SPAN - 1) / 2;
+    const ox = Math.floor(cursor.tx) - HALF, oy = Math.floor(cursor.ty) - HALF;
+    zx.drawImage(scene, ox, oy, SPAN, SPAN, 0, 0, zoom.width, zoom.height);
+
+    // a halo under each outline, so both stay legible on top of a drawn marker
+    const cell = (px, py, colour, dash) => {
+      const x = (px - ox) * SCALE + 1.5, y = (py - oy) * SCALE + 1.5, s = SCALE - 3;
+      zx.setLineDash([]);
+      zx.strokeStyle = p.bg;
+      zx.lineWidth = 5;
+      zx.strokeRect(x, y, s, s);
+      zx.setLineDash(dash || []);
+      zx.strokeStyle = colour;
+      zx.lineWidth = 2.5;
+      zx.strokeRect(x, y, s, s);
+      zx.setLineDash([]);
+    };
+    cell(Math.floor(cursor.nx), Math.floor(cursor.ny), p.signal, [4, 3]);  // where it lands
+    cell(Math.floor(cursor.tx), Math.floor(cursor.ty), p.axis);            // where you clicked
+  }
+
+  function offsets() {
+    const s = getComputedStyle(stage);
+    const n = v => parseFloat(v) || 0;
+    return {
+      left: n(s.borderLeftWidth) + n(s.paddingLeft),
+      top:  n(s.borderTopWidth)  + n(s.paddingTop),
+    };
+  }
+
+  function locate(ev) {
+    const r = stage.getBoundingClientRect();
+    const o = offsets();
+    const nx = ev.clientX - r.left;              // the naive, wrong value
+    const ny = ev.clientY - r.top;
+    return { nx, ny, tx: nx - o.left, ty: ny - o.top };
+  }
+
+  function render() { paintScene(); paintStage(); paintZoom(); }
+
+  function readout() {
+    if (!cursor) return;
+    const f = v => v.toFixed(1).padStart(6);
+    outNaive.textContent = `${f(cursor.nx)}, ${f(cursor.ny)}`;
+    outTrue.textContent  = `${f(cursor.tx)}, ${f(cursor.ty)}`;
+    const dx = cursor.nx - cursor.tx, dy = cursor.ny - cursor.ty;
+    outDelta.textContent = `+${dx.toFixed(0)}, +${dy.toFixed(0)} px`;
+    deltaRow.classList.toggle('zero', dx === 0 && dy === 0);
+  }
+
+  stage.addEventListener('pointermove', ev => {
+    cursor = locate(ev);
+    readout();
+    render();
+  });
+
+  stage.addEventListener('pointerleave', () => {
+    cursor = null;
+    render();
+  });
+
+  stage.addEventListener('pointerdown', ev => {
+    const p = locate(ev);
+    if (markers.length > 60) markers.shift();
+    markers.push({ x: p.nx, y: p.ny });    // deliberately the wrong coordinate
+    cursor = p;
+    readout();
+    render();
+  });
+
+  stage.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    ev.preventDefault();
+    markers.push({ x: W / 2, y: H / 2 });
+    render();
+  });
+
+  // keep the demo correct across theme changes in both directions
+  new MutationObserver(render)
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(render);
+  }
+
+  render();
+})();
+</script>
