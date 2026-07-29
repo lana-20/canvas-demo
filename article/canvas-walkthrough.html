@@ -416,6 +416,16 @@
   td.id { color: var(--axis); font-weight: 600; white-space: nowrap; }
   td.num { text-align: right; }
 
+  td.good { color: var(--verified); }
+  td.bad  { color: var(--defect); }
+  .fn { color: var(--signal); font-weight: 600; }
+  .fnote {
+    font-size: .92rem;
+    color: var(--ink-soft);
+    border-left: 2px solid var(--rule);
+    padding-left: .9rem;
+  }
+
   .sev {
     display: inline-block;
     font-size: .62rem;
@@ -1037,6 +1047,129 @@ t = Date.now();      c.dispatchEvent(mk(140,100));
   </section>
 
   <section>
+    <h2 class="sec">The same method in three tools</h2>
+    <div class="lede">
+      <p>
+        None of the major automation tools has a canvas-specific API. They all reduce to
+        the same primitives — put a pointer at a coordinate, run JavaScript, read pixels back — which is
+        why the seven techniques port between them unchanged. What differs is the ergonomics around
+        those primitives, and two capabilities that decide whether snapshot testing is possible at all.
+      </p>
+      <p>
+        Every row below was run against this AUT rather than taken from documentation: vibium
+        v26.5.31, Playwright 1.62 and Selenium 4.44, all driving Chrome for Testing.
+      </p>
+    </div>
+
+    <div class="scroller">
+      <table>
+        <thead>
+          <tr><th>Capability</th><th>vibium</th><th>Playwright</th><th>Selenium</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Corrected coordinate mapping</td>
+            <td>via <code>eval</code></td><td>via <code>evaluate</code></td><td>via <code>execute_script</code></td>
+          </tr>
+          <tr>
+            <td>Pointer coordinate frame</td>
+            <td>viewport</td><td>viewport</td><td><strong>element centre</strong></td>
+          </tr>
+          <tr>
+            <td>Click at canvas (100,100) → app readout</td>
+            <td>(101, 101)</td><td>(101, 101)</td><td>(101, 101)</td>
+          </tr>
+          <tr>
+            <td>Synthetic event dispatch</td>
+            <td>yes</td><td>yes</td><td>yes</td>
+          </tr>
+          <tr>
+            <td>Backing-store extraction (<code>toDataURL</code>)</td>
+            <td>yes</td><td>yes</td><td>yes</td>
+          </tr>
+          <tr>
+            <td><strong>Pre-load script injection</strong></td>
+            <td class="bad">none</td>
+            <td class="good"><code>addInitScript</code></td>
+            <td class="good">CDP <code>addScriptToEvaluateOnNewDocument</code></td>
+          </tr>
+          <tr>
+            <td>Determinism achieved on this canvas</td>
+            <td>0.00%<span class="fn">*</span></td><td>0.00%</td><td>0.00%</td>
+          </tr>
+          <tr>
+            <td><strong>JS exception detail surfaced</strong></td>
+            <td class="bad">stripped</td>
+            <td class="good">full</td>
+            <td class="good">full</td>
+          </tr>
+          <tr>
+            <td>Deterministic clock</td>
+            <td class="good"><code>page_clock_*</code></td><td class="good">Clock API</td><td class="bad">none native</td>
+          </tr>
+          <tr>
+            <td>Built-in visual assertion</td>
+            <td class="bad">none</td><td class="good"><code>toHaveScreenshot</code></td><td class="bad">none</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="lede">
+      <p class="fnote">
+        <span class="fn">*</span> vibium reaches 0.00% only by seeding <code class="inl">Math.random</code>
+        <em>after</em> load, which happens to work here because <code class="inl">Deploy Vehicle Fleet</code>
+        replaces the unit array and discards the mount-time randomisation. On a canvas that randomises
+        once at mount, that technique arrives too late and there is no fallback.
+      </p>
+
+      <p>
+        <strong>Three findings worth pulling out of that table.</strong>
+      </p>
+      <p>
+        <strong>The coordinate defect is the application's, not any tool's.</strong> All three report
+        <code class="inl">(101, 101)</code> for canvas pixel <code class="inl">(100, 100)</code>. When
+        independent tools agree on a wrong answer, the wrongness is downstream of all of them — which is
+        how C8 was confirmed rather than assumed.
+      </p>
+      <p>
+        <strong>Selenium adds a fourth coordinate frame.</strong> Its
+        <code class="inl">move_to_element_with_offset</code> measures from the element's <em>centre</em>
+        under the W3C spec, not its top-left. So on top of viewport, CSS and backing-store pixels you
+        also convert through the element box:
+      </p>
+<pre><code><span class="c"># canvas pixel → element-local → offset from centre</span>
+off_x = inset[<span class="s">'x'</span>] + 100 / scaleX - size[<span class="s">'width'</span>] / 2
+ActionChains(drv).move_to_element_with_offset(canvas, round(off_x), round(off_y)).click().perform()</code></pre>
+      <p>
+        My first attempt got this wrong and the click silently missed the canvas entirely — the readout
+        stayed at <code class="inl">(0, 0)</code>. Worth knowing that a missed canvas click produces no
+        error in any of the three; it simply does nothing.
+      </p>
+      <p>
+        <strong>vibium is the only one of the three that strips exception detail.</strong> The identical
+        expression, on the identical page:
+      </p>
+<pre><code>Playwright  page.evaluate: Error: CUSTOM_MESSAGE_HERE
+Selenium    javascript error: CUSTOM_MESSAGE_HERE
+vibium      failed to evaluate: script exception:          <span class="c">← nothing after the colon</span></code></pre>
+      <p>
+        That is the defect behind the misdiagnosis described in the gotchas below, and the comparison is
+        the strongest argument that it is worth fixing: two competing tools return the message, and the
+        data is demonstrably present in all three.
+      </p>
+      <p>
+        The pre-load row matters for the same reason. Both Playwright and Selenium can stub
+        <code class="inl">Math.random</code> before application code runs — Selenium through raw CDP, so
+        it does not even need a first-class API for it. vibium has no equivalent on the CLI or MCP
+        surfaces, though <code class="inl">BrowserContext.addInitScript</code> already exists in its
+        Python and Java clients. That is a surface gap, not a missing capability, which makes it a much
+        smaller ask than it first appears.
+      </p>
+    </div>
+  </section>
+
+  <section>
     <h2 class="sec">Where this sits</h2>
     <div class="lede">
       <p>
@@ -1192,8 +1325,8 @@ t = Date.now();      c.dispatchEvent(mk(140,100));
   <footer>
     Measured against testtrack.org/canvas-demo · vibium CLI v26.5.31 · Chrome at 1200&times;1182, dpr 2<br>
     Suite baseline: 0 pass · 13 fail — every defect present at time of writing<br>
-    Determinism figures from 5 captures per configuration, all 10 pairs diffed, run under both
-    vibium v26.5.31 and Playwright 1.62 on Chrome for Testing 1228
+    Determinism figures from 5 captures per configuration, all pairs diffed. Tool parity measured
+    on this AUT under vibium v26.5.31, Playwright 1.62 and Selenium 4.44, all driving Chrome for Testing
   </footer>
 </div>
 

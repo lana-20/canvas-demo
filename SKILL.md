@@ -73,19 +73,31 @@ With `Math.random` stubbed: **0.00%, byte-identical**. That is the empirical cas
 ./diff-frames.py 'frames/unseeded-*.png' --signal-colour green --signal-count 50
 ```
 
-Cross-tool comparison, if Playwright is available:
+Cross-tool comparison — the same probes under Playwright and Selenium:
 
 ```sh
-node compare-playwright.js          # same probes, Playwright 1.62
-N=2 node compare-playwright.js
+node compare-playwright.js          # Playwright 1.62
+N=3 python3 compare-selenium.py     # Selenium 4.44 (Selenium Manager fetches the driver)
 ```
 
-It runs the coordinate-recipe check, both capture sets and the delta-stability probe.
-Both tools reproduce C8 identically, which is how that defect was confirmed as the
-AUT's rather than a tool artefact.
+All three reproduce C8 identically — `(101, 101)` for canvas pixel `(100, 100)` — which is
+how that defect was confirmed as the AUT's rather than a tool artefact. Measured parity:
 
-**Known gap:** the seeded run only reaches 0.00% under vibium because post-load seeding
-happens to be enough on this AUT — `Deploy Vehicle Fleet` replaces the unit array, so
+| Capability | vibium | Playwright | Selenium |
+|---|---|---|---|
+| Pointer coordinate frame | viewport | viewport | **element centre** |
+| Pre-load script injection | **none** | `addInitScript` | CDP `addScriptToEvaluateOnNewDocument` |
+| JS exception detail | **stripped** | full | full |
+| Deterministic clock | `page_clock_*` | Clock API | none native |
+| Built-in visual assertion | none | `toHaveScreenshot` | none |
+
+Selenium's `move_to_element_with_offset` is centre-relative under W3C, so canvas targeting
+needs a fourth conversion: `inset + canvasX/scale - width/2`. Getting it wrong makes the
+click miss the canvas silently — no tool errors on a missed canvas click.
+
+**Known gap:** vibium is the only one of the three without a pre-load hook. Playwright has
+`addInitScript`; Selenium reaches it through raw CDP. The seeded vibium run only reaches
+0.00% because post-load seeding happens to be enough on this AUT — `Deploy Vehicle Fleet` replaces the unit array, so
 the mount-time randomisation is discarded. vibium has no pre-load hook
 (`addInitScript` equivalent); Playwright does. Written up as
 `~/.claude/skills/vibium-cli-test/issues/FR1.md`.
@@ -161,7 +173,8 @@ scripts/
   run-tests.sh           C1–C13
   determinism.sh         is snapshot testing viable on this canvas?
   diff-frames.py         pairwise diff + noise:signal ratio (standalone)
-  compare-playwright.js  same probes under Playwright, for cross-tool checks
+  compare-playwright.js  same probes under Playwright 1.62
+  compare-selenium.py    same probes under Selenium 4.44
   draw-shape.sh          parametric plotter / coordinate sanity check
   draw-scene.sh          multiple shapes on one board
 references/
