@@ -93,8 +93,8 @@ how that defect was confirmed as the AUT's rather than a tool artefact. Measured
 |---|---|---|---|
 | Pointer coordinate frame | viewport | viewport | **element centre** |
 | Pre-load script injection | **none** | `addInitScript` | BiDi `script.addPreloadScript` (4.46+) |
-| JS exception detail (CLI) | **stripped** | full | full |
-| JS exception detail (client lib) | **swallowed — returns null, never raises** | full | full |
+| JS exception detail (CLI/MCP) | **empty message** (#221) | full | full |
+| JS exception detail (client libs) | **discarded — returns null, never raises** (B36) | full | full |
 | Deterministic clock | `page_clock_*` | Clock API | none native |
 | Built-in visual assertion | none | `toHaveScreenshot` | none |
 

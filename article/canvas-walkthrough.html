@@ -1127,7 +1127,7 @@ t = Date.now();      c.dispatchEvent(mk(140,100));
           </tr>
           <tr>
             <td><strong>JS exception detail surfaced</strong></td>
-            <td class="bad">stripped</td>
+            <td class="bad">stripped (CLI) &middot; discarded (clients)</td>
             <td class="good">full</td>
             <td class="good">full</td>
           </tr>
@@ -1185,6 +1185,20 @@ vibium      failed to evaluate: script exception:          <span class="c">← n
         That is the defect behind the misdiagnosis described in the gotchas below, and the comparison is
         the strongest argument that it is worth fixing: two competing tools return the message, and the
         data is demonstrably present in all three.
+      </p>
+      <p>
+        Running the same probe through vibium's own Python client turned out worse than the CLI. There
+        the call does not fail at all &mdash; it returns <code class="inl">None</code>, indistinguishable
+        from a script that legitimately returned nothing. The JavaScript and Java clients behave the same
+        way. Tracing it found two separate evaluate paths: the CLI and MCP go through a handler that
+        <em>does</em> check for a thrown script and builds an error from the wrong field, while the client
+        libraries go through one with no exception check at all, which reports success carrying a null.
+      </p>
+      <p>
+        The practical consequence is worth stating for anyone writing canvas tests in these clients: while
+        that holds, <strong>any assertion expecting a null result is untrustworthy</strong>, because it
+        passes whether the value was genuinely absent or the script threw. Two such assertions existed in
+        suites I maintain, both passing for the wrong reason.
       </p>
       <p>
         The pre-load row matters for the same reason, and the detail is sharper than it first looks.
