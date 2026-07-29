@@ -25,6 +25,25 @@ open('/tmp/preview.html','w').write('<!doctype html><html><head><meta charset=ut
 vibium go "file:///tmp/preview.html"
 ```
 
+## Figures
+
+Five figures are inlined as base64 data URIs — the Artifact CSP blocks external hosts, so
+nothing can be linked. Originals are in `figures/`, all palette-quantised to keep the page
+under ~130 KB total:
+
+| File | Shows |
+|---|---|
+| `fig-deadzone.png` | C1 to scale — toast viewport overlapping the canvas by 280×23 px |
+| `fig-noise.png` | two identical runs + every differing pixel — the 190× noise claim |
+| `fig-offline.png` | C11 rendered at 3×, paired with the ASCII map in the text |
+| `fig-scene.png` | star + heart — the coordinate mapping round-tripping |
+| `fig-mobile.png` | C10 at 390×844 |
+
+To change one: edit the PNG in `figures/`, re-encode with
+`base64 -i figures/fig-x.png`, and replace the matching `data:image/png;base64,…` blob.
+Keep them palette-quantised (`Image.convert('P', palette=ADAPTIVE, colors=32..64)`) — canvas
+captures have few colours and shrink 5–10×.
+
 ## Contents
 
 Live coordinate demo · 5-command quickstart · the 7 techniques · distrust-success-messages
