@@ -218,10 +218,13 @@ at ~1.4 s.)
   ```
 
   Multi-statement scripts are fine — that is not the constraint. Verified on v26.5.31.
-- `vibium screenshot -o` keeps only the **basename**. Relative, `./`-prefixed,
-  `~/`-expanded and fully absolute paths all write to `~/Pictures/Vibium/<basename>`,
-  despite `--help` documenting the flag as "Output file path". Copy the file
-  afterwards if it needs to live anywhere else. Verified on v26.5.31.
+- `vibium screenshot -o` keeps only the **basename**. Every path form writes to
+  `~/Pictures/Vibium/<basename>`, silently and with exit 0, despite `--help` documenting
+  the flag as "Output file path". The cause is a path-traversal guard in the daemon
+  handler that the CLI inherits from the MCP surface — `pdf`, `storage` and `record stop`
+  do not route through it and honour their paths normally. Copy afterwards, or prefer
+  `toDataURL` and avoid the filesystem entirely. Verified on v26.5.31; tracked as B35 in
+  the vibium-cli-test skill.
 - `vibium mouse move` and `mouse click` need both coordinates as separate args;
   `mouse click` also accepts zero args to click at the current position.
 - Screenshots are device-pixel and land in `~/Pictures/Vibium` unless `-o` is

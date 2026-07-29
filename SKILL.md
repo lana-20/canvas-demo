@@ -142,7 +142,9 @@ Full write-up with the reasoning behind each: `references/methodology.md`.
   on redeclaration — with the error truncated to `script exception:`. Wrap payloads in
   an IIFE; `js()` does it for you. Multi-statement scripts are fine.
 - `vibium screenshot -o` keeps only the basename — everything lands in
-  `~/Pictures/Vibium/` regardless of the path you pass. `cp` afterwards.
+  `~/Pictures/Vibium/` regardless of the path you pass, silently and with exit 0. It is a
+  path-traversal guard the CLI inherits from the shared MCP handler. `cp` afterwards, or
+  better, use `grab_canvas` / `toDataURL` and skip the filesystem. Tracked as B35.
 - Wait out the toast (`settle`, ~8s) before any click in the lower half of the
   canvas, or C1 will contaminate the result. Use `synth_click` for test setup.
 - Prefer `toDataURL` over `screenshot` for pixel assertions — screenshots are
