@@ -120,7 +120,10 @@ try:
             msg = str(e).split("\n")[0][:110]
             print(f"C_EXC     {label}: {msg}")
 
-    # ── D · pre-load script injection, via CDP ──────────────────────────────
+    # ── D · pre-load script injection ───────────────────────────────────────
+    # Selenium 4.46+ exposes W3C BiDi script.addPreloadScript as
+    #   driver.script.add_preload_script("() => { ... }")     <- functionDeclaration!
+    # (a bare statement silently no-ops). 4.44 and earlier need raw CDP, below.
     preload_ok = None
     try:
         drv.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": SEED})

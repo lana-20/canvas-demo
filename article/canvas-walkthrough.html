@@ -1057,7 +1057,8 @@ t = Date.now();      c.dispatchEvent(mk(140,100));
       </p>
       <p>
         Every row below was run against this AUT rather than taken from documentation: vibium
-        v26.5.31, Playwright 1.62 and Selenium 4.44, all driving Chrome for Testing.
+        v26.5.31, Playwright 1.62 and Selenium 4.46 — the current release of each — all driving
+        Chrome for Testing.
       </p>
     </div>
 
@@ -1091,7 +1092,7 @@ t = Date.now();      c.dispatchEvent(mk(140,100));
             <td><strong>Pre-load script injection</strong></td>
             <td class="bad">none</td>
             <td class="good"><code>addInitScript</code></td>
-            <td class="good">CDP <code>addScriptToEvaluateOnNewDocument</code></td>
+            <td class="good">BiDi <code>script.addPreloadScript</code></td>
           </tr>
           <tr>
             <td>Determinism achieved on this canvas</td>
@@ -1159,12 +1160,14 @@ vibium      failed to evaluate: script exception:          <span class="c">← n
         data is demonstrably present in all three.
       </p>
       <p>
-        The pre-load row matters for the same reason. Both Playwright and Selenium can stub
-        <code class="inl">Math.random</code> before application code runs — Selenium through raw CDP, so
-        it does not even need a first-class API for it. vibium has no equivalent on the CLI or MCP
-        surfaces, though <code class="inl">BrowserContext.addInitScript</code> already exists in its
-        Python and Java clients. That is a surface gap, not a missing capability, which makes it a much
-        smaller ask than it first appears.
+        The pre-load row matters for the same reason, and the detail is sharper than it first looks.
+        Selenium 4.46 reaches it through <code class="inl">script.addPreloadScript</code> — a
+        <strong>W3C BiDi standard command</strong>, not a Chrome-specific escape hatch. vibium is
+        itself BiDi-based and its engine already sends that exact command internally for clock
+        installation, storage seeding and WebSocket monitoring; its JavaScript, Java and Python
+        clients already expose it as <code class="inl">addInitScript</code>. Only the CLI and MCP
+        surfaces have no way to send it. That makes the gap a missing surface binding rather than a
+        missing capability.
       </p>
     </div>
   </section>
@@ -1325,8 +1328,8 @@ vibium      failed to evaluate: script exception:          <span class="c">← n
   <footer>
     Measured against testtrack.org/canvas-demo · vibium CLI v26.5.31 · Chrome at 1200&times;1182, dpr 2<br>
     Suite baseline: 0 pass · 13 fail — every defect present at time of writing<br>
-    Determinism figures from 5 captures per configuration, all pairs diffed. Tool parity measured
-    on this AUT under vibium v26.5.31, Playwright 1.62 and Selenium 4.44, all driving Chrome for Testing
+    Determinism figures from 5 captures per configuration, all pairs diffed. Tool parity measured on
+    this AUT under vibium v26.5.31, Playwright 1.62 and Selenium 4.46 — the current release of each
   </footer>
 </div>
 

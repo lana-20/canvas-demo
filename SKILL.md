@@ -77,7 +77,7 @@ Cross-tool comparison — the same probes under Playwright and Selenium:
 
 ```sh
 node compare-playwright.js          # Playwright 1.62
-N=3 python3 compare-selenium.py     # Selenium 4.44 (Selenium Manager fetches the driver)
+N=3 python3 compare-selenium.py     # Selenium 4.44+ (Selenium Manager fetches the driver)
 ```
 
 All three reproduce C8 identically — `(101, 101)` for canvas pixel `(100, 100)` — which is
@@ -86,7 +86,7 @@ how that defect was confirmed as the AUT's rather than a tool artefact. Measured
 | Capability | vibium | Playwright | Selenium |
 |---|---|---|---|
 | Pointer coordinate frame | viewport | viewport | **element centre** |
-| Pre-load script injection | **none** | `addInitScript` | CDP `addScriptToEvaluateOnNewDocument` |
+| Pre-load script injection | **none** | `addInitScript` | BiDi `script.addPreloadScript` (4.46+) |
 | JS exception detail | **stripped** | full | full |
 | Deterministic clock | `page_clock_*` | Clock API | none native |
 | Built-in visual assertion | none | `toHaveScreenshot` | none |
