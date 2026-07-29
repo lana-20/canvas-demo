@@ -76,9 +76,15 @@ With `Math.random` stubbed: **0.00%, byte-identical**. That is the empirical cas
 Cross-tool comparison — the same probes under Playwright and Selenium:
 
 ```sh
-node compare-playwright.js          # Playwright 1.62
+node compare-playwright.js          # Playwright 1.62 (Node client)
 N=3 python3 compare-selenium.py     # Selenium 4.44+ (Selenium Manager fetches the driver)
+python3 compare-python.py           # all three from ONE client — removes the process-model confound
 ```
+
+`compare-python.py` is the fair timing comparison: vibium, Playwright and Selenium all
+driven from Python, same process model, same async style. The earlier scripts mix a Go
+CLI, an in-process Node client and an in-process Python client, so their elapsed times
+measure execution model rather than capability.
 
 All three reproduce C8 identically — `(101, 101)` for canvas pixel `(100, 100)` — which is
 how that defect was confirmed as the AUT's rather than a tool artefact. Measured parity:
@@ -87,7 +93,8 @@ how that defect was confirmed as the AUT's rather than a tool artefact. Measured
 |---|---|---|---|
 | Pointer coordinate frame | viewport | viewport | **element centre** |
 | Pre-load script injection | **none** | `addInitScript` | BiDi `script.addPreloadScript` (4.46+) |
-| JS exception detail | **stripped** | full | full |
+| JS exception detail (CLI) | **stripped** | full | full |
+| JS exception detail (client lib) | **swallowed — returns null, never raises** | full | full |
 | Deterministic clock | `page_clock_*` | Clock API | none native |
 | Built-in visual assertion | none | `toHaveScreenshot` | none |
 
@@ -174,7 +181,8 @@ scripts/
   determinism.sh         is snapshot testing viable on this canvas?
   diff-frames.py         pairwise diff + noise:signal ratio (standalone)
   compare-playwright.js  same probes under Playwright 1.62
-  compare-selenium.py    same probes under Selenium 4.44
+  compare-selenium.py    same probes under Selenium 4.44+
+  compare-python.py      all three from Python — the fair timing comparison
   draw-shape.sh          parametric plotter / coordinate sanity check
   draw-scene.sh          multiple shapes on one board
 references/
